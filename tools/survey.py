@@ -24,6 +24,7 @@ from gguf_gate.profile import TENSOR_TYPES, VALUE_TYPE_NAME  # noqa: E402
 HUB = "https://huggingface.co"
 AGENT = {"User-Agent": "gguf-header-survey/0.1"}
 FIRST_CHUNK = 4 << 20
+CACHE = Path(__file__).resolve().parent.parent / "corpus"
 MAX_HEADER = 256 << 20  # stop fetching here; the profile cap is checked separately
 
 
@@ -56,9 +57,17 @@ def pick_file(repo):
 
 
 def fetch(repo, path, upto):
+    """The first upto bytes of a file, kept in corpus/ so that reruns are offline."""
+    cached = CACHE / (re.sub(r"[^A-Za-z0-9._-]", "_", f"{repo}__{path}") + ".head")
+    if cached.exists() and cached.stat().st_size >= upto:
+        with open(cached, "rb") as f:
+            return f.read(upto)
     url = f"{HUB}/{repo}/resolve/main/{urllib.parse.quote(path)}"
     with get(url, {"Range": f"bytes=0-{upto - 1}"}, timeout=300) as r:
-        return r.read()
+        data = r.read()
+    CACHE.mkdir(exist_ok=True)
+    cached.write_bytes(data)
+    return data
 
 
 def survey_one(repo, downloads):
@@ -139,7 +148,6 @@ def summarise(rows):
             f"- Files with a non-default alignment: {count(lambda s: s['alignment'] != 32)}",
             f"- Files with keys outside the spec's naming style: {count(lambda s: s['keys_not_spec_style'])}",
             f"- Files with string values that are not UTF-8: {count(lambda s: s['strings_not_utf8'])}",
-            f"- Files whose tensors are not stored back to back in order: {count(lambda s: s['tensors_sequential'] is False)}",
             f"- Files with bytes after the last tensor: {count(lambda s: s['trailing_bytes'])}",
             f"- Value types used: {used('value_types', lambda t: VALUE_TYPE_NAME.get(t, str(t)))}",
             f"- Array element types used: {used('array_types', lambda t: VALUE_TYPE_NAME.get(t, str(t)))}",
@@ -159,6 +167,7 @@ def main():
     ap.add_argument("--repos", type=int, default=200)
     ap.add_argument("--out", default="results/survey")
     ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--same-repos", action="store_true", help="reuse the repository list of the last run")
     ap.add_argument("--resummarise", action="store_true", help="rebuild summary.md from files.jsonl")
     args = ap.parse_args()
     out = Path(args.out)
@@ -167,7 +176,12 @@ def main():
     if args.resummarise:
         rows = [json.loads(l) for l in (out / "files.jsonl").read_text().splitlines()]
     else:
-        repos = top_repos(args.repos)
+        listing = out / "repos.json"  # kept so that a rerun checks the same repositories
+        if args.same_repos and listing.exists():
+            repos = [tuple(r) for r in json.loads(listing.read_text())]
+        else:
+            repos = top_repos(args.repos)
+            listing.write_text(json.dumps(repos))
         with ThreadPoolExecutor(args.jobs) as pool:
             rows = []
             for row in pool.map(lambda r: survey_one(*r), repos):

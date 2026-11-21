@@ -52,13 +52,18 @@ TENSOR_TYPES = {
 
 @dataclass(frozen=True)
 class Limits:
-    """Caps the spec does not set. All provisional until the corpus survey."""
+    """Caps the spec does not set.
+
+    Set from results/survey: the largest values in 199 popular files were a
+    15.8 MB header, 113 keys, 4,444 tensors, a 27.9 million element array and
+    a 542 KB string. The string and array caps equal Ollama's.
+    """
 
     max_header_bytes: int = 1 << 30
     max_kv_count: int = 1 << 16
-    max_tensor_count: int = 1 << 20
-    max_string_bytes: int = 1 << 26
-    max_array_len: int = 1 << 24
+    max_tensor_count: int = 1 << 16
+    max_string_bytes: int = 16 << 20
+    max_array_len: int = 64 << 20
     max_alignment: int = 1 << 20
 
 
@@ -88,7 +93,7 @@ RULES = {
     "tensor-type": ("spec", "A tensor type is a known ggml type."),
     "tensor-size": ("profile", "A tensor's element count fits in int64 and its byte size fits in uint64."),
     "tensor-block": ("profile", "A tensor's first dimension is a multiple of its type's block size."),
-    "tensor-offset-alignment": ("spec", "A tensor offset is a multiple of the alignment."),
+    "tensor-layout": ("profile", "Tensors are stored back to back in the order listed: the first at offset 0, each next one at the following multiple of the alignment."),
     "tensor-bounds": ("spec", "A tensor's data lies inside the file's data section."),
-    "tensor-overlap": ("profile", "No two tensors share a byte."),
+    "file-end": ("profile", "The file ends less than one alignment unit after the last tensor, or after the header when there are no tensors."),
 }

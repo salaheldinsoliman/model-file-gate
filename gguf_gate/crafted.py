@@ -66,9 +66,6 @@ def valid_cases():
         ("ok-tokenizer", assemble([ARCH] + tok), None, "matching tokenizer arrays"),
         ("ok-alignment-64", assemble([ARCH, kv_u32("general.alignment", 64)], (_f32_tensor("a", (8,), 0), _f32_tensor("b", (8,), 64)), b"\0" * 96, alignment=64), None, "explicit alignment of 64"),
         ("ok-alignment-8", assemble([ARCH, kv_u32("general.alignment", 8)], [_f32_tensor()], b"\0" * 32, alignment=8), None, "explicit alignment of 8"),
-        ("ok-trailing-bytes", _one(data=b"\0" * 100), None, "extra bytes after the last tensor"),
-        ("ok-gap-between-tensors", assemble([ARCH], (_f32_tensor("a", (8,), 0), _f32_tensor("b", (8,), 64)), b"\0" * 96), None, "unused aligned gap between tensors"),
-        ("ok-tensors-out-of-order", assemble([ARCH], (_f32_tensor("a", (8,), 32), _f32_tensor("b", (8,), 0)), b"\0" * 64), None, "second tensor stored first"),
         ("ok-key-uppercase", assemble([ARCH, kv_u32("General.Thing", 1)]), None, "ASCII key outside the spec's naming style"),
         ("ok-string-not-utf8", assemble([ARCH, kv("t.s", P.T_STRING, string(b"\xff\xfe"))]), None, "string value that is not UTF-8"),
         ("ok-no-architecture", assemble([kv_u32("x.y", 1)]), None, "general.architecture missing"),
@@ -144,13 +141,16 @@ def invalid_cases():
     add("bad-tensor-elements-over-int64", _one(tensors=[_f32_tensor("w", (2**63,))]), "tensor-size", "element count of 2^63")
     add("bad-tensor-bytes-wrap", _one(tensors=[_f32_tensor("w", (2**62,))]), "tensor-size", "element count times 4 wraps to 0 in 64 bits")
     add("bad-tensor-block", _one(tensors=[tensor_info("w", (100, 2), Q4_K, 0)]), "tensor-block", "row length not a multiple of the block size")
-    add("bad-tensor-offset-unaligned", _one(tensors=[_f32_tensor("w", (4,), 8)]), "tensor-offset-alignment", "offset of 8 with alignment 32")
-    add("bad-tensor-offset-past-end", _one(tensors=[_f32_tensor("w", (4,), 1 << 20)]), "tensor-bounds", "offset far past the end of the file")
-    add("bad-tensor-offset-wraps", _one(tensors=[_f32_tensor("w", (16,), 2**64 - 32)]), "tensor-bounds", "offset plus size wraps to 32")
+    add("bad-tensor-offset-unaligned", _one(tensors=[_f32_tensor("w", (4,), 8)]), "tensor-layout", "offset of 8 with alignment 32")
+    add("bad-tensor-offset-past-end", _one(tensors=[_f32_tensor("w", (4,), 1 << 20)]), "tensor-layout", "offset far past the end of the file")
+    add("bad-tensor-offset-wraps", _one(tensors=[_f32_tensor("w", (16,), 2**64 - 32)]), "tensor-layout", "offset plus size wraps to 32")
     add("bad-tensor-size-past-end", _one(tensors=[_f32_tensor("w", (1000,))]), "tensor-bounds", "tensor larger than the data section")
     add("bad-tensor-no-data", assemble([ARCH], [_f32_tensor()], b"", pad=False), "bounds", "file ends right after the tensor records")
-    add("bad-tensor-overlap", assemble([ARCH], (_f32_tensor("a", (16,), 0), _f32_tensor("b", (8,), 32)), b"\0" * 64), "tensor-overlap", "second tensor starts inside the first")
-    add("bad-tensor-same-offset", assemble([ARCH], (_f32_tensor("a", (8,), 0), _f32_tensor("b", (8,), 0)), b"\0" * 64), "tensor-overlap", "two tensors at the same offset")
+    add("bad-tensor-overlap", assemble([ARCH], (_f32_tensor("a", (16,), 0), _f32_tensor("b", (8,), 32)), b"\0" * 64), "tensor-layout", "second tensor starts inside the first")
+    add("bad-tensor-same-offset", assemble([ARCH], (_f32_tensor("a", (8,), 0), _f32_tensor("b", (8,), 0)), b"\0" * 64), "tensor-layout", "two tensors at the same offset")
+    add("bad-trailing-bytes", _one(data=b"\0" * 100), "file-end", "extra bytes after the last tensor")
+    add("bad-gap-between-tensors", assemble([ARCH], (_f32_tensor("a", (8,), 0), _f32_tensor("b", (8,), 64)), b"\0" * 96), "tensor-layout", "unused aligned gap between tensors")
+    add("bad-tensors-out-of-order", assemble([ARCH], (_f32_tensor("a", (8,), 32), _f32_tensor("b", (8,), 0)), b"\0" * 64), "tensor-layout", "second tensor stored first")
     return c
 
 

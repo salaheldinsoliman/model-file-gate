@@ -52,7 +52,6 @@ class Stats:
     value_types: set = field(default_factory=set)
     array_types: set = field(default_factory=set)
     tensor_types: set = field(default_factory=set)
-    tensors_sequential: bool | None = None  # llama.cpp's stricter layout rule
     trailing_bytes: int | None = None
     architecture: str | None = None
 
@@ -253,7 +252,7 @@ class _Checker:
 
     def tensors(self, tensor_count, alignment):
         names = set()
-        spans = []  # (offset, byte size, name, record offset), only for tensors with a known size
+        spans = []  # (offset, byte size or None, name, record offset)
         for _ in range(tensor_count):
             at = self.pos
             name = self.string("tensor-name-length", P.MAX_TENSOR_NAME_BYTES)
@@ -272,15 +271,11 @@ class _Checker:
             offset = self.u64()
             self.stats.tensor_types.add(ttype)
 
-            if offset % alignment:
-                self.soft("tensor-offset-alignment", f"tensor {name!r} offset {offset} is not a multiple of {alignment}", at)
-            size = self.tensor_size(name, dims, ttype, at)
-            if size is not None:
-                spans.append((offset, size, name, at))
+            spans.append((offset, self.tensor_size(name, dims, ttype, at), name, at))
 
         self.stats.header_bytes = self.pos
         if tensor_count == 0:
-            self.stats.trailing_bytes = self.size - self.pos
+            self.file_end(self.size - self.pos, alignment)
             return
         data_start = -(-self.pos // alignment) * alignment
         self.stats.data_start = data_start
@@ -314,23 +309,24 @@ class _Checker:
         return size if ok else None
 
     def layout(self, spans, data_len, alignment):
-        expected, sequential, last_end = 0, True, 0
+        """One pass, in file order. No sorting is needed to rule out overlap."""
+        expected = 0
         for offset, size, name, at in spans:
-            if offset + size > data_len:
-                self.soft("tensor-bounds", f"tensor {name!r} ends at {offset + size}, data section is {data_len} bytes", at)
+            if size is None:
+                return  # already rejected, and the next offset cannot be predicted
             if offset != expected:
-                sequential = False
+                self.soft("tensor-layout", f"tensor {name!r} is at offset {offset}, expected {expected}", at)
+            elif offset + size > data_len:
+                self.soft("tensor-bounds", f"tensor {name!r} ends at {offset + size}, data section is {data_len} bytes", at)
             expected = -(-(offset + size) // alignment) * alignment
-            last_end = max(last_end, offset + size)
-        self.stats.tensors_sequential = sequential
-        self.stats.trailing_bytes = data_len - last_end
+        if spans and not self.violations:
+            last_offset, last_size = spans[-1][0], spans[-1][1]
+            self.file_end(data_len - (last_offset + last_size), alignment)
 
-        prev_end, prev_name = 0, None
-        for offset, size, name, at in sorted((s for s in spans if s[1]), key=lambda s: s[0]):
-            if offset < prev_end:
-                self.soft("tensor-overlap", f"tensor {name!r} overlaps {prev_name!r}", at)
-            if offset + size > prev_end:
-                prev_end, prev_name = offset + size, name
+    def file_end(self, trailing, alignment):
+        self.stats.trailing_bytes = trailing
+        if trailing >= alignment:
+            self.soft("file-end", f"{trailing} bytes follow the end of the content")
 
 
 def check(buf, file_size=None, limits=P.Limits()):

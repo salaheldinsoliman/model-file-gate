@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the parser harnesses into build/. Expects llama.cpp and ollama to be
-# cloned into third_party/ (see docs/cross-parser.md).
+# cloned into third_party/ (see README.md).
 set -eu
 cd "$(dirname "$0")/../.."
 L=third_party/llama.cpp

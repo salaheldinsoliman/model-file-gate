@@ -55,7 +55,7 @@ class Limits:
     """Caps the spec does not set.
 
     Set from results/survey: the largest values in 199 popular files were a
-    15.8 MB header, 113 keys, 4,444 tensors, a 27.9 million element array and
+    28.2 MB header, 113 keys, 4,444 tensors, a 27.9 million element array and
     a 542 KB string. The string and array caps equal Ollama's.
     """
 
